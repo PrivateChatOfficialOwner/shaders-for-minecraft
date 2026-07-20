@@ -347,12 +347,20 @@ void main(){
 
     // Thin water and energetic crests produce shoreline foam without an
     // additional texture. The two animated bands keep the edge irregular.
+    // Foam only along genuine shorelines. It is faded out with distance so the
+    // analytic sin*sin band never resolves into a visible checkerboard on far
+    // water, where grazing-angle depth reads collapse toward zero and would
+    // otherwise make everything register as "shallow".
+    float foamDistFade = 1.0 - smoothstep(24.0, 60.0, viewDistance);
     float shallow = 1.0-smoothstep(0.18, 1.65, thickness);
     float crest = smoothstep(0.18, 0.62, 1.0-worldN.y);
-    float foamNoise = sin(wp.x*2.7 + t*1.8) * sin(wp.z*2.3 - t*1.45);
-    foamNoise = foamNoise*0.5+0.5;
-    float foam = shallow*smoothstep(0.22, 0.72, foamNoise+crest*0.75);
-    foam = clamp(foam + crest*rain*0.28, 0.0, 1.0);
+    // Blend two differently-oriented bands so foam reads as irregular surf
+    // rather than a regular grid.
+    float foamNoiseA = sin(wp.x*2.7 + t*1.8) * sin(wp.z*2.3 - t*1.45);
+    float foamNoiseB = sin((wp.x+wp.z)*1.7 - t*1.15) * sin((wp.x-wp.z)*2.1 + t*0.95);
+    float foamNoise = (foamNoiseA*0.6 + foamNoiseB*0.4)*0.5+0.5;
+    float foam = shallow*smoothstep(0.30, 0.78, foamNoise+crest*0.55);
+    foam = clamp(foam + crest*rain*0.28, 0.0, 1.0) * foamDistFade;
     vec3 foamColor = mix(vec3(0.62,0.74,0.76), vec3(0.54,0.60,0.63), rain);
 
     vec3 finalColor = mix(baseWater, reflColor, fres) + sunGlint;

@@ -287,11 +287,15 @@ void main(){
     float spec = pow(max(dot(N,H),0.0), 340.0) * shadow * skyLight;
     vec3 sunGlint = vec3(0.80,0.90,1.0)*spec*0.30;
 
+    // Foam only along genuine shorelines; faded with distance so the analytic
+    // sin*sin band never resolves into a visible checkerboard on far water.
+    float foamDistFade = 1.0 - smoothstep(24.0, 60.0, viewDistance);
     float shallow = 1.0-smoothstep(0.18, 1.65, thickness);
     float crest = smoothstep(0.18, 0.62, 1.0-worldN.y);
-    float foamNoise = sin(wp.x*2.7 + t*1.8) * sin(wp.z*2.3 - t*1.45);
-    foamNoise = foamNoise*0.5+0.5;
-    float foam = shallow*smoothstep(0.22, 0.72, foamNoise+crest*0.75);
+    float foamNoiseA = sin(wp.x*2.7 + t*1.8) * sin(wp.z*2.3 - t*1.45);
+    float foamNoiseB = sin((wp.x+wp.z)*1.7 - t*1.15) * sin((wp.x-wp.z)*2.1 + t*0.95);
+    float foamNoise = (foamNoiseA*0.6 + foamNoiseB*0.4)*0.5+0.5;
+    float foam = shallow*smoothstep(0.30, 0.78, foamNoise+crest*0.55) * foamDistFade;
     vec3 foamColor = vec3(0.60,0.72,0.72);
 
     vec3 finalColor = mix(baseWater, reflColor, fres) + sunGlint;
