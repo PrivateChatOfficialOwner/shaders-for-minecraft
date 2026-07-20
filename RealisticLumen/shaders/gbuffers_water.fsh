@@ -45,8 +45,8 @@ vec3 skyReflect(vec3 wdir, float rain){
     // Deep, saturated sky tone so grazing-angle water reads as blue water
     // rather than a washed-out bright sheet. Horizon (up~0) stays darker.
     // Storm: sky reflection becomes dark grey-blue overcast
-    vec3 fairWeather = mix(vec3(0.16,0.26,0.40), vec3(0.06,0.15,0.34), up);
-    vec3 stormSky    = mix(vec3(0.10,0.13,0.17), vec3(0.045,0.060,0.090), up);
+    vec3 fairWeather = mix(vec3(0.11,0.20,0.33), vec3(0.045,0.11,0.28), up);
+    vec3 stormSky    = mix(vec3(0.08,0.10,0.14), vec3(0.035,0.048,0.075), up);
     return mix(fairWeather, stormSky, rain);
 }
 // Rain ripple: high-frequency small surface perturbation
@@ -308,7 +308,7 @@ void main(){
     // sparkle while removing the runaway energy that fed bloom + tonemap and
     // made the water read as "too bright".
     float reflLuma = dot(reflColor, vec3(0.2126,0.7152,0.0722));
-    reflColor *= 1.0 / (1.0 + max(reflLuma - 0.35, 0.0) * 2.2);
+    reflColor *= 1.0 / (1.0 + max(reflLuma - 0.28, 0.0) * 2.6);
 
     // ---- thickness-aware refraction and Beer-Lambert absorption ----
     vec2 baseRefr = worldN.xz * mix(0.010, 0.030, 1.0-smoothstep(0.0, 80.0, viewDistance));
@@ -334,7 +334,7 @@ void main(){
     // Cap peak reflectance just below a perfect mirror: real water at the
     // horizon still shows a little of its own body colour and never becomes a
     // flat white plane, so this keeps distant water grounded and less glary.
-    fres = clamp(mix(fres, min(1.0, fres*1.12), rain), 0.0, 0.72);
+    fres = clamp(mix(fres, min(1.0, fres*1.12), rain), 0.0, 0.60);
     float shadow = getShadow(shadowPos);
     vec3 L = normalize(shadowLightPosition);
     vec3 H = normalize(-V + L);
@@ -369,7 +369,7 @@ void main(){
     finalColor *= mix(0.20, 1.0, wDay);
     finalColor *= mix(1.0, 0.55, rain * 0.65);
     // Overall exposure trim so bright, near-horizontal water doesn't wash out.
-    finalColor *= 0.85;
+    finalColor *= 0.70;
     // Keep the brightest water highlights inside a sane HDR range so bloom
     // stays a soft glow rather than blooming out into a solid white patch.
     finalColor = min(finalColor, vec3(1.2));
