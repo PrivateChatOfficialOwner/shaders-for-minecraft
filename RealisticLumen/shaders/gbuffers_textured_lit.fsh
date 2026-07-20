@@ -26,7 +26,7 @@ vec3 shadowTintTap(vec2 uv, float z, float bias){
     float depthAll = texture2D(shadowtex0, uv).r;
     if(z-bias <= depthAll) return vec3(1.0);        // nothing in the way -> lit
     vec4 c = texture2D(shadowcolor0, uv);           // filtered through glass
-    return mix(vec3(1.0), c.rgb, c.a);
+    return mix(vec3(1.0), c.rgb, clamp(c.a*1.4, 0.0, 1.0));
 }
 vec3 getShadow(vec3 sp){
     if(sp.x<0.0||sp.x>1.0||sp.y<0.0||sp.y>1.0||sp.z>1.0) return vec3(1.0);

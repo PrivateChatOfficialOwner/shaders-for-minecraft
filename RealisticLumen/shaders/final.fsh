@@ -104,7 +104,7 @@ void main(){
     vec3 finalSunDir = normalize(mat3(gbufferModelViewInverse) * sunPosition);
     float finalDay = smoothstep(-0.18, 0.33, finalSunDir.y);
     vec3 rayColor = mix(vec3(0.42,0.55,1.15), vec3(1.20,1.12,0.92), finalDay);
-    color += rays * rayColor * mix(1.10, 0.70, finalDay) * (1.0 - rain * 0.82);
+    color += rays * rayColor * mix(0.75, 0.45, finalDay) * (1.0 - rain * 0.82);
 
     float fdepth = texture2D(depthtex0, uv).r;
     if(fdepth < 1.0){

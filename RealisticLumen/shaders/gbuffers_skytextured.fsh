@@ -62,7 +62,7 @@ void main(){
         sunTint = mix(sunTint,vec3(0.72,0.76,0.82),rain*0.65);
         // Keep the disc energy near the bloom threshold so it glows softly
         // instead of blooming out into a huge blinding white blob.
-        float sunEnergy = mix(0.48,0.68,smoothstep(-0.06,0.35,sunElevation));
+        float sunEnergy = mix(0.30,0.48,smoothstep(-0.06,0.35,sunElevation));
         gl_FragData[0]=vec4(texel.rgb*sunTint*sunEnergy*(1.0-horizonWarmth*0.08),texel.a*(1.0-rain*0.78));
     }
 }
