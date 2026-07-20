@@ -299,6 +299,14 @@ void main(){
     float edgeFade = smoothstep(0.015, 0.12, min(edgeDistance.x, edgeDistance.y));
     float ssrConfidence = hit ? edgeFade : 0.0;
     vec3 reflColor = mix(sky, ssr, ssrConfidence);
+    // Roll off HDR-bright reflections (the sun disk, sunlit cloud tops and
+    // other >1.0 emitters the SSR can sample) so the surface catches those
+    // highlights as a glint instead of turning into a blinding white sheet.
+    // A gentle Reinhard on the reflection luminance keeps the hue and a soft
+    // sparkle while removing the runaway energy that fed bloom + tonemap and
+    // made the water read as "too bright".
+    float reflLuma = dot(reflColor, vec3(0.2126,0.7152,0.0722));
+    reflColor *= 1.0 / (1.0 + max(reflLuma - 0.60, 0.0) * 1.5);
 
     // ---- thickness-aware refraction and Beer-Lambert absorption ----
     vec2 baseRefr = worldN.xz * mix(0.010, 0.030, 1.0-smoothstep(0.0, 80.0, viewDistance));
@@ -313,7 +321,7 @@ void main(){
     float thickness = clamp(max(linearD(sceneD) - viewDistance, 0.0), 0.0, 64.0);
     vec3 absorptionCoeff = mix(vec3(0.055,0.020,0.012), vec3(0.085,0.035,0.020), rain);
     vec3 transmittance = exp(-absorptionCoeff*thickness);
-    vec3 scatterColor = mix(vec3(0.025,0.34,0.42), vec3(0.035,0.18,0.24), rain);
+    vec3 scatterColor = mix(vec3(0.018,0.28,0.38), vec3(0.028,0.15,0.21), rain);
     vec3 waterScatter = scatterColor*(vec3(1.0)-transmittance)*(0.72+skyLight*0.28);
     vec3 baseWater = behind*transmittance + waterScatter;
 
@@ -321,12 +329,15 @@ void main(){
     float NdotV   = max(dot(-V, N), 0.0);
     float f0 = 0.02037;
     float fres = f0 + (1.0-f0)*pow(1.0-NdotV, 5.0);
-    fres = clamp(mix(fres, min(1.0, fres*1.12), rain), 0.0, 1.0);
+    // Cap peak reflectance just below a perfect mirror: real water at the
+    // horizon still shows a little of its own body colour and never becomes a
+    // flat white plane, so this keeps distant water grounded and less glary.
+    fres = clamp(mix(fres, min(1.0, fres*1.12), rain), 0.0, 0.90);
     float shadow = getShadow(shadowPos);
     vec3 L = normalize(shadowLightPosition);
     vec3 H = normalize(-V + L);
-    float specExp  = mix(260.0, 80.0, rain);
-    float specMult = mix(0.52,  1.40, rain);
+    float specExp  = mix(340.0, 100.0, rain);
+    float specMult = mix(0.30,  0.85,  rain);
     float spec = pow(max(dot(N,H),0.0), specExp) * shadow * skyLight;
     vec3 waterSunDir = normalize(mat3(gbufferModelViewInverse)*sunPosition);
     vec3 glintCol = mix(vec3(0.88,0.94,1.0), vec3(0.70,0.78,0.90), rain);
@@ -347,5 +358,8 @@ void main(){
     float wDay = smoothstep(-0.15, 0.35, waterSunDir.y);
     finalColor *= mix(0.20, 1.0, wDay);
     finalColor *= mix(1.0, 0.55, rain * 0.65);
+    // Keep the brightest water highlights inside a sane HDR range so bloom
+    // stays a soft glow rather than blooming out into a solid white patch.
+    finalColor = min(finalColor, vec3(1.6));
     gl_FragData[0] = vec4(finalColor, 1.0);
 }

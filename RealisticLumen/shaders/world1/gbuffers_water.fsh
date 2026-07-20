@@ -253,6 +253,10 @@ void main(){
     float edgeFade = smoothstep(0.015, 0.12, min(edgeDistance.x, edgeDistance.y));
     float ssrConfidence = hit ? edgeFade : 0.0;
     vec3 reflColor = mix(sky, ssr, ssrConfidence);
+    // Roll off HDR-bright reflections so the surface catches highlights as a
+    // glint instead of turning into a blinding white sheet.
+    float reflLuma = dot(reflColor, vec3(0.2126,0.7152,0.0722));
+    reflColor *= 1.0 / (1.0 + max(reflLuma - 0.60, 0.0) * 1.5);
 
     // ---- thickness-aware refraction and Beer-Lambert absorption ----
     vec2 baseRefr = worldN.xz * mix(0.010, 0.030, 1.0-smoothstep(0.0, 80.0, viewDistance));
@@ -267,19 +271,21 @@ void main(){
     float thickness = clamp(max(linearD(sceneD) - viewDistance, 0.0), 0.0, 64.0);
     vec3 absorptionCoeff = vec3(0.070,0.030,0.018);
     vec3 transmittance = exp(-absorptionCoeff*thickness);
-    vec3 scatterColor = vec3(0.055,0.20,0.22);
+    vec3 scatterColor = vec3(0.018,0.28,0.38);
     vec3 waterScatter = scatterColor*(vec3(1.0)-transmittance)*(0.72+skyLight*0.28);
     vec3 baseWater = behind*transmittance + waterScatter;
 
     // ---- Fresnel (Schlick, water IOR ~1.33 -> F0 ~0.02) + sun glint ----
     float NdotV = max(dot(-V, N), 0.0);
     float f0 = 0.02037;
-    float fres = clamp(f0 + (1.0-f0)*pow(1.0-NdotV, 5.0), 0.0, 1.0);
+    // Cap peak reflectance just below a perfect mirror so distant water stays
+    // grounded and less glary.
+    float fres = clamp(f0 + (1.0-f0)*pow(1.0-NdotV, 5.0), 0.0, 0.90);
     float shadow = getShadow(shadowPos);
     vec3 L = normalize(shadowLightPosition);
     vec3 H = normalize(-V + L);
-    float spec = pow(max(dot(N,H),0.0), 260.0) * shadow * skyLight;
-    vec3 sunGlint = vec3(0.75,0.95,1.0)*spec*0.58;
+    float spec = pow(max(dot(N,H),0.0), 340.0) * shadow * skyLight;
+    vec3 sunGlint = vec3(0.80,0.90,1.0)*spec*0.30;
 
     float shallow = 1.0-smoothstep(0.18, 1.65, thickness);
     float crest = smoothstep(0.18, 0.62, 1.0-worldN.y);
@@ -293,5 +299,8 @@ void main(){
     // darken water at night
     float wDay = smoothstep(-0.06, 0.22, normalize(mat3(gbufferModelViewInverse)*sunPosition).y);
     finalColor *= mix(0.20, 1.0, wDay);
+    // Keep the brightest water highlights inside a sane HDR range so bloom
+    // stays a soft glow rather than blooming out into a solid white patch.
+    finalColor = min(finalColor, vec3(1.6));
     gl_FragData[0] = vec4(finalColor, 1.0);
 }
