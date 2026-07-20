@@ -40,7 +40,7 @@ float getShadow(vec3 sp){
 }
 vec3 skyReflect(vec3 wdir){
     float up = clamp(wdir.y*0.5+0.5,0.0,1.0);
-    return mix(vec3(0.34,0.44,0.62), vec3(0.10,0.22,0.50), up);
+    return mix(vec3(0.16,0.26,0.40), vec3(0.06,0.15,0.34), up);
 }
 // linearize hardware depth (approx Minecraft near/far) for water absorption
 float linearD(float d){ float n=0.05, f=1000.0; return (2.0*n*f)/(f+n-(2.0*d-1.0)*(f-n)); }
@@ -256,7 +256,7 @@ void main(){
     // Roll off HDR-bright reflections so the surface catches highlights as a
     // glint instead of turning into a blinding white sheet.
     float reflLuma = dot(reflColor, vec3(0.2126,0.7152,0.0722));
-    reflColor *= 1.0 / (1.0 + max(reflLuma - 0.60, 0.0) * 1.5);
+    reflColor *= 1.0 / (1.0 + max(reflLuma - 0.35, 0.0) * 2.2);
 
     // ---- thickness-aware refraction and Beer-Lambert absorption ----
     vec2 baseRefr = worldN.xz * mix(0.010, 0.030, 1.0-smoothstep(0.0, 80.0, viewDistance));
@@ -280,7 +280,7 @@ void main(){
     float f0 = 0.02037;
     // Cap peak reflectance just below a perfect mirror so distant water stays
     // grounded and less glary.
-    float fres = clamp(f0 + (1.0-f0)*pow(1.0-NdotV, 5.0), 0.0, 0.90);
+    float fres = clamp(f0 + (1.0-f0)*pow(1.0-NdotV, 5.0), 0.0, 0.72);
     float shadow = getShadow(shadowPos);
     vec3 L = normalize(shadowLightPosition);
     vec3 H = normalize(-V + L);
@@ -292,15 +292,17 @@ void main(){
     float foamNoise = sin(wp.x*2.7 + t*1.8) * sin(wp.z*2.3 - t*1.45);
     foamNoise = foamNoise*0.5+0.5;
     float foam = shallow*smoothstep(0.22, 0.72, foamNoise+crest*0.75);
-    vec3 foamColor = vec3(0.70,0.82,0.80);
+    vec3 foamColor = vec3(0.60,0.72,0.72);
 
     vec3 finalColor = mix(baseWater, reflColor, fres) + sunGlint;
     finalColor = mix(finalColor, foamColor*(0.72+skyLight*0.28), foam*0.72);
     // darken water at night
     float wDay = smoothstep(-0.06, 0.22, normalize(mat3(gbufferModelViewInverse)*sunPosition).y);
     finalColor *= mix(0.20, 1.0, wDay);
+    // Overall exposure trim so bright, near-horizontal water doesn't wash out.
+    finalColor *= 0.85;
     // Keep the brightest water highlights inside a sane HDR range so bloom
     // stays a soft glow rather than blooming out into a solid white patch.
-    finalColor = min(finalColor, vec3(1.6));
+    finalColor = min(finalColor, vec3(1.2));
     gl_FragData[0] = vec4(finalColor, 1.0);
 }
