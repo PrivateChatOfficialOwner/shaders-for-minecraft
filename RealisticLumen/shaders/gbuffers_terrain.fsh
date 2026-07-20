@@ -1,7 +1,6 @@
 #version 120
 uniform sampler2D tex;
 uniform sampler2D shadowtex0;
-uniform sampler2D shadowtex1;
 uniform sampler2D shadowcolor0;
 uniform vec3 sunPosition;
 uniform mat4 gbufferModelViewInverse;
@@ -20,15 +19,15 @@ const int shadowMapResolution = 3072;
 float ign(vec2 p){ return fract(52.9829189*fract(0.06711056*p.x+0.00583715*p.y)); }
 // Colored soft shadows: white = fully lit, black = blocked by an opaque
 // caster, tinted = sunlight filtered through a translucent caster such as
-// stained glass or ice (shadowtex1 holds opaque-only depth, shadowtex0 holds
-// all casters, and shadowcolor0 carries the translucent caster's colour).
+// stained glass or ice. shadowtex0 holds the nearest caster's depth and
+// shadowcolor0 holds that caster's colour+opacity (written by shadow.fsh),
+// so opacity ~1 means opaque (hard shadow) and <1 means a coloured filter.
 vec3 shadowTintTap(vec2 uv, float z, float bias){
-    float depthOpaque = texture2D(shadowtex1, uv).r;
-    if(z-bias > depthOpaque) return vec3(0.0);      // behind opaque -> hard shadow
     float depthAll = texture2D(shadowtex0, uv).r;
     if(z-bias <= depthAll) return vec3(1.0);        // nothing in the way -> lit
-    vec4 c = texture2D(shadowcolor0, uv);           // filtered through glass
-    return mix(vec3(1.0), c.rgb, clamp(c.a*1.4, 0.0, 1.0));
+    vec4 c = texture2D(shadowcolor0, uv);           // nearest caster colour+opacity
+    if(c.a >= 0.99) return vec3(0.0);               // opaque -> hard shadow
+    return mix(vec3(1.0), c.rgb, clamp(c.a*1.4, 0.0, 1.0)); // filtered light
 }
 vec3 getShadow(vec3 sp){
     if(sp.x<0.0||sp.x>1.0||sp.y<0.0||sp.y>1.0||sp.z>1.0) return vec3(1.0);
@@ -97,7 +96,7 @@ vec3 shadeSurface(vec3 albedo){
     vec3 ambientNight = vec3(0.055,0.075,0.14)*(0.42+0.58*skyLight)*(1.0-rain*0.35);
     vec3 ambient      = mix(ambientNight, ambientDay, daylight);
     vec3 moonLight    = vec3(0.20,0.28,0.48)*(1.0-rain*0.40);
-    vec3 direct = mix(moonLight,stormSunColor*1.55*sunEnergy*stormDim,daylight)*sunVisible*skyLight;
+    vec3 direct = mix(moonLight,stormSunColor*1.35*sunEnergy*stormDim,daylight)*sunVisible*skyLight;
     vec3 torch   = torchColor*pow(blockLight,2.0)*2.3;
     float albedoLuma = dot(albedo,vec3(0.2126,0.7152,0.0722));
     vec3 bounceTint = mix(vec3(albedoLuma),albedo,0.35);
