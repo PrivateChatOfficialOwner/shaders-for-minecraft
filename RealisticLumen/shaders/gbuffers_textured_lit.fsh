@@ -1,6 +1,7 @@
 #version 120
 uniform sampler2D tex;
 uniform sampler2D shadowtex0;
+uniform sampler2D shadowtex1;
 uniform sampler2D shadowcolor0;
 uniform vec3 sunPosition;
 uniform mat4 gbufferModelViewInverse;
@@ -15,17 +16,18 @@ varying vec3 shadowPos;
 varying vec3 lightDir;
 const int shadowMapResolution = 3072;
 float ign(vec2 p){ return fract(52.9829189*fract(0.06711056*p.x+0.00583715*p.y)); }
-// Colored soft shadows: white = fully lit, black = blocked by an opaque
-// caster, tinted = sunlight filtered through a translucent caster such as
-// stained glass or ice. shadowtex0 holds the nearest caster's depth and
-// shadowcolor0 holds that caster's colour+opacity (written by shadow.fsh),
-// so opacity ~1 means opaque (hard shadow) and <1 means a coloured filter.
+// Colored soft shadows (BSL/Complementary-style, works on Iris & Oculus):
+// shadowtex0 = depth of all casters, shadowtex1 = depth of opaque casters
+// only, shadowcolor0 = the translucent caster's colour. If a point is behind
+// an opaque caster it's a hard shadow; if it's only behind a translucent one
+// (stained glass, ice) the sunlight is tinted by that block's colour.
 vec3 shadowTintTap(vec2 uv, float z, float bias){
-    float depthAll = texture2D(shadowtex0, uv).r;
-    if(z-bias <= depthAll) return vec3(1.0);        // nothing in the way -> lit
-    vec4 c = texture2D(shadowcolor0, uv);           // nearest caster colour+opacity
-    if(c.a >= 0.99) return vec3(0.0);               // opaque -> hard shadow
-    return mix(vec3(1.0), c.rgb, clamp(c.a*1.4, 0.0, 1.0)); // filtered light
+    float d0 = texture2D(shadowtex0, uv).r;         // nearest caster (any)
+    if(z-bias <= d0) return vec3(1.0);              // nothing in the way -> lit
+    float d1 = texture2D(shadowtex1, uv).r;         // nearest opaque caster
+    if(z-bias > d1) return vec3(0.0);               // behind opaque -> hard shadow
+    vec3 sc = texture2D(shadowcolor0, uv).rgb;      // filtered through glass
+    return clamp(sc*1.2, 0.0, 1.0);                 // coloured light
 }
 vec3 getShadow(vec3 sp){
     if(sp.x<0.0||sp.x>1.0||sp.y<0.0||sp.y>1.0||sp.z>1.0) return vec3(1.0);
