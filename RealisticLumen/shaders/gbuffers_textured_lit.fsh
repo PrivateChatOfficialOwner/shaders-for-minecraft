@@ -1,6 +1,8 @@
 #version 120
 uniform sampler2D tex;
 uniform sampler2D shadowtex0;
+uniform sampler2D shadowtex1;
+uniform sampler2D shadowcolor0;
 uniform vec3 sunPosition;
 uniform mat4 gbufferModelViewInverse;
 uniform float rainStrength;
@@ -14,8 +16,21 @@ varying vec3 shadowPos;
 varying vec3 lightDir;
 const int shadowMapResolution = 3072;
 float ign(vec2 p){ return fract(52.9829189*fract(0.06711056*p.x+0.00583715*p.y)); }
-float getShadow(vec3 sp){
-    if(sp.x<0.0||sp.x>1.0||sp.y<0.0||sp.y>1.0||sp.z>1.0) return 1.0;
+// Colored soft shadows (BSL/Complementary-style, works on Iris & Oculus):
+// shadowtex0 = depth of all casters, shadowtex1 = depth of opaque casters
+// only, shadowcolor0 = the translucent caster's colour. If a point is behind
+// an opaque caster it's a hard shadow; if it's only behind a translucent one
+// (stained glass, ice) the sunlight is tinted by that block's colour.
+vec3 shadowTintTap(vec2 uv, float z, float bias){
+    float d0 = texture2D(shadowtex0, uv).r;         // nearest caster (any)
+    if(z-bias <= d0) return vec3(1.0);              // nothing in the way -> lit
+    float d1 = texture2D(shadowtex1, uv).r;         // nearest opaque caster
+    if(z-bias > d1) return vec3(0.0);               // behind opaque -> hard shadow
+    vec3 sc = texture2D(shadowcolor0, uv).rgb;      // filtered through glass
+    return clamp(sc*1.2, 0.0, 1.0);                 // coloured light
+}
+vec3 getShadow(vec3 sp){
+    if(sp.x<0.0||sp.x>1.0||sp.y<0.0||sp.y>1.0||sp.z>1.0) return vec3(1.0);
     float bias = 0.00048;
     float rot = ign(gl_FragCoord.xy)*6.2831853;
     float sc = sin(rot), cc = cos(rot);
@@ -24,29 +39,30 @@ float getShadow(vec3 sp){
     float penumbra = mix(2.2,4.2,smoothstep(0.25,0.95,receiver));
     float radiusInner = 1.15/float(shadowMapResolution);
     float radiusOuter = penumbra/float(shadowMapResolution);
-    float s = 0.0;
+    vec3 s = vec3(0.0);
+    float w = 0.0;
     const int N = 16;
     for(int i=0;i<N;i++){
         float r = sqrt((float(i)+0.5)/float(N));
         float th = float(i)*2.399963;
         vec2 dir = vec2(cos(th), sin(th));
         vec2 diskI = rm * (r*dir*radiusInner);
-        float dI = texture2D(shadowtex0, sp.xy + diskI).r;
-        s += smoothstep(sp.z-bias-0.00018,sp.z-bias+0.00018,dI);
+        s += shadowTintTap(sp.xy + diskI, sp.z, bias); w += 1.0;
         if(mod(float(i),2.0)<0.5){
             vec2 diskO = rm * (r*dir*radiusOuter);
-            float dO = texture2D(shadowtex0, sp.xy + diskO).r;
-            s += smoothstep(sp.z-bias-0.00024,sp.z-bias+0.00024,dO);
+            s += shadowTintTap(sp.xy + diskO, sp.z, bias); w += 1.0;
         }
     }
-    return s/24.0;
+    return s/w;
 }
 vec3 shadeSurface(vec3 albedo){
     float blockLight = clamp(lmcoord.x,0.0,1.0);
     float skyLight   = clamp(lmcoord.y,0.0,1.0);
     float NdotL = max(dot(normalize(normal), normalize(lightDir)),0.0);
-    float shadow = getShadow(shadowPos);
-    float sunVisible = NdotL*shadow;
+    vec3 shadow = getShadow(shadowPos);
+    float shadowL = dot(shadow, vec3(0.2126,0.7152,0.0722));
+    vec3 sunVisible = NdotL*shadow;
+    float sunVisibleL = NdotL*shadowL;
     float rain    = clamp(rainStrength,    0.0, 1.0);
     float thunder = clamp(thunderStrength, 0.0, 1.0);
     vec3 torchColor = vec3(1.00,0.62,0.30);
@@ -68,11 +84,11 @@ vec3 shadeSurface(vec3 albedo){
     vec3 ambientNight = vec3(0.055,0.075,0.14)*(0.42+0.58*skyLight)*(1.0-rain*0.35);
     vec3 ambient      = mix(ambientNight, ambientDay, daylight);
     vec3 moonLight    = vec3(0.20,0.28,0.48)*(1.0-rain*0.40);
-    vec3 direct = mix(moonLight,stormSunColor*1.55*sunEnergy*stormDim,daylight)*sunVisible*skyLight;
+    vec3 direct = mix(moonLight,stormSunColor*1.35*sunEnergy*stormDim,daylight)*sunVisible*skyLight;
     vec3 torch   = torchColor*pow(blockLight,2.0)*2.3;
     float albedoLuma = dot(albedo,vec3(0.2126,0.7152,0.0722));
     vec3 bounceTint = mix(vec3(albedoLuma),albedo,0.35);
-    vec3 bounceGI = bounceTint*stormSunColor*0.13*skyLight*(1.0-sunVisible*0.45)*daylight*stormDim;
+    vec3 bounceGI = bounceTint*stormSunColor*0.13*skyLight*(1.0-sunVisibleL*0.45)*daylight*stormDim;
     vec3 skyGI = mix(vec3(0.025,0.035,0.07),stormSkyColor*0.15,daylight)*skyLight;
     vec3 result   = albedo*(ambient+direct+torch+bounceGI+skyGI+0.015);
     result += lightningFill * albedo; // thunder flash fills scene

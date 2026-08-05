@@ -99,12 +99,12 @@ void main(){
     vec3 rays  = texture2D(colortex2, uv).rgb;
 
     color *= mix(1.0, clamp(ao + 0.10, 0.0, 1.0), 0.72);
-    color += bloom * 0.46;
+    color += bloom * 0.28;
 
     vec3 finalSunDir = normalize(mat3(gbufferModelViewInverse) * sunPosition);
     float finalDay = smoothstep(-0.18, 0.33, finalSunDir.y);
     vec3 rayColor = mix(vec3(0.42,0.55,1.15), vec3(1.20,1.12,0.92), finalDay);
-    color += rays * rayColor * mix(1.10, 0.70, finalDay) * (1.0 - rain * 0.82);
+    color += rays * rayColor * mix(0.75, 0.45, finalDay) * (1.0 - rain * 0.82);
 
     float fdepth = texture2D(depthtex0, uv).r;
     if(fdepth < 1.0){
@@ -204,7 +204,9 @@ void main(){
         color = mix(color, mix(vec3(sceneL), nightTint, 0.75), scotopic * 0.45);
     }
 
-    color *= 1.10;
+    // Pull daytime exposure down hard so sunny scenes stop washing out;
+    // keep night roughly as-is.
+    color *= mix(1.05, 0.76, finalDay);
     color = aces(color);
 
     float lumaVal = luma(color);

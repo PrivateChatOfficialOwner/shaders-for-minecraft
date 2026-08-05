@@ -40,7 +40,7 @@ float getShadow(vec3 sp){
 }
 vec3 skyReflect(vec3 wdir){
     float up = clamp(wdir.y*0.5+0.5,0.0,1.0);
-    return mix(vec3(0.34,0.44,0.62), vec3(0.10,0.22,0.50), up);
+    return mix(vec3(0.11,0.20,0.33), vec3(0.045,0.11,0.28), up);
 }
 // linearize hardware depth (approx Minecraft near/far) for water absorption
 float linearD(float d){ float n=0.05, f=1000.0; return (2.0*n*f)/(f+n-(2.0*d-1.0)*(f-n)); }
@@ -253,6 +253,10 @@ void main(){
     float edgeFade = smoothstep(0.015, 0.12, min(edgeDistance.x, edgeDistance.y));
     float ssrConfidence = hit ? edgeFade : 0.0;
     vec3 reflColor = mix(sky, ssr, ssrConfidence);
+    // Roll off HDR-bright reflections so the surface catches highlights as a
+    // glint instead of turning into a blinding white sheet.
+    float reflLuma = dot(reflColor, vec3(0.2126,0.7152,0.0722));
+    reflColor *= 1.0 / (1.0 + max(reflLuma - 0.28, 0.0) * 2.6);
 
     // ---- thickness-aware refraction and Beer-Lambert absorption ----
     vec2 baseRefr = worldN.xz * mix(0.010, 0.030, 1.0-smoothstep(0.0, 80.0, viewDistance));
@@ -267,31 +271,42 @@ void main(){
     float thickness = clamp(max(linearD(sceneD) - viewDistance, 0.0), 0.0, 64.0);
     vec3 absorptionCoeff = vec3(0.070,0.030,0.018);
     vec3 transmittance = exp(-absorptionCoeff*thickness);
-    vec3 scatterColor = vec3(0.055,0.20,0.22);
+    vec3 scatterColor = vec3(0.018,0.28,0.38);
     vec3 waterScatter = scatterColor*(vec3(1.0)-transmittance)*(0.72+skyLight*0.28);
     vec3 baseWater = behind*transmittance + waterScatter;
 
     // ---- Fresnel (Schlick, water IOR ~1.33 -> F0 ~0.02) + sun glint ----
     float NdotV = max(dot(-V, N), 0.0);
     float f0 = 0.02037;
-    float fres = clamp(f0 + (1.0-f0)*pow(1.0-NdotV, 5.0), 0.0, 1.0);
+    // Cap peak reflectance just below a perfect mirror so distant water stays
+    // grounded and less glary.
+    float fres = clamp(f0 + (1.0-f0)*pow(1.0-NdotV, 5.0), 0.0, 0.60);
     float shadow = getShadow(shadowPos);
     vec3 L = normalize(shadowLightPosition);
     vec3 H = normalize(-V + L);
-    float spec = pow(max(dot(N,H),0.0), 260.0) * shadow * skyLight;
-    vec3 sunGlint = vec3(0.75,0.95,1.0)*spec*0.58;
+    float spec = pow(max(dot(N,H),0.0), 340.0) * shadow * skyLight;
+    vec3 sunGlint = vec3(0.80,0.90,1.0)*spec*0.30;
 
+    // Foam only along genuine shorelines; faded with distance so the analytic
+    // sin*sin band never resolves into a visible checkerboard on far water.
+    float foamDistFade = 1.0 - smoothstep(24.0, 60.0, viewDistance);
     float shallow = 1.0-smoothstep(0.18, 1.65, thickness);
     float crest = smoothstep(0.18, 0.62, 1.0-worldN.y);
-    float foamNoise = sin(wp.x*2.7 + t*1.8) * sin(wp.z*2.3 - t*1.45);
-    foamNoise = foamNoise*0.5+0.5;
-    float foam = shallow*smoothstep(0.22, 0.72, foamNoise+crest*0.75);
-    vec3 foamColor = vec3(0.70,0.82,0.80);
+    float foamNoiseA = sin(wp.x*2.7 + t*1.8) * sin(wp.z*2.3 - t*1.45);
+    float foamNoiseB = sin((wp.x+wp.z)*1.7 - t*1.15) * sin((wp.x-wp.z)*2.1 + t*0.95);
+    float foamNoise = (foamNoiseA*0.6 + foamNoiseB*0.4)*0.5+0.5;
+    float foam = shallow*smoothstep(0.30, 0.78, foamNoise+crest*0.55) * foamDistFade;
+    vec3 foamColor = vec3(0.60,0.72,0.72);
 
     vec3 finalColor = mix(baseWater, reflColor, fres) + sunGlint;
     finalColor = mix(finalColor, foamColor*(0.72+skyLight*0.28), foam*0.72);
     // darken water at night
     float wDay = smoothstep(-0.06, 0.22, normalize(mat3(gbufferModelViewInverse)*sunPosition).y);
     finalColor *= mix(0.20, 1.0, wDay);
+    // Overall exposure trim so bright, near-horizontal water doesn't wash out.
+    finalColor *= 0.70;
+    // Keep the brightest water highlights inside a sane HDR range so bloom
+    // stays a soft glow rather than blooming out into a solid white patch.
+    finalColor = min(finalColor, vec3(1.2));
     gl_FragData[0] = vec4(finalColor, 1.0);
 }
